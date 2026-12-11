@@ -1,0 +1,14 @@
+{
+  "name": "breadcrumbbase64",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Pack files and folders into a ZIP, encode it as Base64 and split it into size-limited parts. A single offline HTML page.",
+  "license": "MIT",
+  "author": "Tim Hayward",
+  "type": "module",
+  "scripts": {
+    "icons": "node scripts/make-icons.mjs",
+    "build": "node build.mjs",
+    "test": "node build.mjs && node tests/e2e.mjs"
+  }
+}

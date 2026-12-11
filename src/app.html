@@ -1,0 +1,749 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BreadcrumbBase64</title>
+<meta name="description" content="Pack files and folders into a ZIP, encode it as Base64 and split it into size-limited parts. Runs offline in the browser.">
+<meta name="theme-color" content="#8a5a26">
+<link rel="icon" type="image/svg+xml" href="__ICON_SVG__">
+<link rel="icon" type="image/png" sizes="32x32" href="__ICON_PNG32__">
+<link rel="apple-touch-icon" sizes="180x180" href="__ICON_PNG180__">
+<style>
+  :root {
+    --bg: #f6f7f9; --panel: #ffffff; --text: #1c2430; --muted: #5b6676; --line: #d9dee5;
+    --accent: #8a5a26; --accent-text: #ffffff; --ok: #1d7a3e; --warn: #9a5b00; --bad: #b3261e;
+    --drop: #faf4ec;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #14181e; --panel: #1c2129; --text: #e6e9ee; --muted: #9aa5b4; --line: #323a46;
+      --accent: #deab6a; --accent-text: #14181e; --ok: #5cc98a; --warn: #f0b45a; --bad: #ff7b72;
+      --drop: #2a241d;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+    font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 920px; margin: 0 auto; padding: 24px 20px 48px; }
+  h1 { font-size: 1.6rem; margin: 0 0 4px; display: flex; align-items: center; gap: 12px; }
+  h1 img { width: 40px; height: 40px; }
+  h2 { font-size: 1.1rem; margin: 0 0 12px; }
+  p.lead { margin: 0 0 20px; color: var(--muted); }
+  .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); margin-bottom: 20px; }
+  .tabs button { background: none; border: 0; border-bottom: 3px solid transparent; padding: 10px 16px;
+    font: inherit; font-weight: 600; color: var(--muted); cursor: pointer; }
+  .tabs button[aria-selected="true"] { color: var(--accent); border-bottom-color: var(--accent); }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 20px; margin-bottom: 16px; }
+  .drop { border: 2px dashed var(--line); border-radius: 10px; padding: 28px 16px; text-align: center; background: var(--drop); }
+  .drop.over { border-color: var(--accent); }
+  .drop p { margin: 0 0 12px; font-weight: 600; }
+  button { font: inherit; border-radius: 6px; border: 1px solid var(--line); background: var(--panel); color: var(--text);
+    padding: 7px 14px; cursor: pointer; }
+  button:hover:not(:disabled) { border-color: var(--accent); }
+  button:disabled { opacity: .5; cursor: not-allowed; }
+  button.primary { background: var(--accent); color: var(--accent-text); border-color: var(--accent); font-weight: 600; }
+  button.link { border: 0; padding: 0; background: none; color: var(--accent); text-decoration: underline; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .grid { display: grid; grid-template-columns: 180px 1fr; gap: 12px 16px; align-items: center; }
+  @media (max-width: 600px) { .grid { grid-template-columns: 1fr; } }
+  label.k { font-weight: 600; }
+  input[type=text], input[type=number], select { font: inherit; padding: 6px 8px; border-radius: 6px;
+    border: 1px solid var(--line); background: var(--panel); color: var(--text); }
+  input[type=number] { width: 110px; }
+  .hint { color: var(--muted); font-size: .88rem; }
+  .summary { margin: 14px 0 6px; font-weight: 600; }
+  ul.list { max-height: 200px; overflow: auto; margin: 0; padding: 8px 12px; border: 1px solid var(--line); border-radius: 6px;
+    list-style: none; font: 13px/1.6 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  ul.list:empty { display: none; }
+  table { width: 100%; border-collapse: collapse; font-size: .9rem; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .85rem; word-break: break-all; }
+  .status { min-height: 1.5em; margin-top: 12px; }
+  .ok { color: var(--ok); } .warn { color: var(--warn); } .bad { color: var(--bad); }
+  progress { width: 100%; height: 10px; margin-top: 10px; }
+  .msg { padding: 10px 12px; border-radius: 6px; border: 1px solid var(--line); margin: 12px 0; }
+  .msg.bad { border-color: var(--bad); } .msg.ok { border-color: var(--ok); } .msg.warn { border-color: var(--warn); }
+  .scroll { max-height: 360px; overflow: auto; }
+  footer { color: var(--muted); font-size: .82rem; margin-top: 24px; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <h1><img src="__ICON_SVG__" alt="">BreadcrumbBase64</h1>
+  <p class="lead">Pack files and folders into a standard ZIP, encode it as Base64 and split it into parts no larger than a set size. Then check and rebuild it at the other end. Everything runs in this browser and nothing is uploaded.</p>
+
+  <div class="tabs" role="tablist">
+    <button role="tab" id="tabEnc" aria-selected="true" aria-controls="encode">Encode</button>
+    <button role="tab" id="tabDec" aria-selected="false" aria-controls="decode">Decode</button>
+  </div>
+
+  <!-- ENCODE -->
+  <section id="encode" role="tabpanel" aria-labelledby="tabEnc">
+    <div class="panel">
+      <h2>1. Choose what to send</h2>
+      <div id="dropEnc" class="drop" tabindex="0">
+        <p>Drag files and folders here</p>
+        <div class="row" style="justify-content:center">
+          <button id="addFiles">Add files…</button>
+          <button id="addFolder">Add folder…</button>
+          <button id="clearSel" disabled>Clear</button>
+        </div>
+      </div>
+      <input type="file" id="fileInput" multiple hidden>
+      <input type="file" id="folderInput" webkitdirectory hidden>
+      <div id="selSummary" class="summary">Nothing selected.</div>
+      <ul id="selList" class="list"></ul>
+    </div>
+
+    <div class="panel">
+      <h2>2. Settings</h2>
+      <div class="grid">
+        <label class="k" for="archiveName">Archive name</label>
+        <div><input type="text" id="archiveName" size="32" placeholder="archive"> <span class="hint">.zip</span></div>
+
+        <label class="k" for="partPreset">Maximum part size</label>
+        <div class="row">
+          <select id="partPreset">
+            <option value="262144">256 KB</option>
+            <option value="524288">512 KB</option>
+            <option value="1048576" selected>1 MB</option>
+            <option value="2097152">2 MB</option>
+            <option value="5242880">5 MB</option>
+            <option value="10485760">10 MB</option>
+            <option value="custom">Custom…</option>
+          </select>
+          <span id="customWrap" hidden>
+            <input type="number" id="customVal" min="1" step="any" value="750">
+            <select id="customUnit"><option value="1024" selected>KB</option><option value="1048576">MB</option><option value="1">bytes</option></select>
+          </span>
+          <span class="hint" style="flex-basis:100%">The limit is the size of each encoded part file. 1 KB = 1,024 bytes.</span>
+        </div>
+
+        <label class="k" for="compression">Compression</label>
+        <div><select id="compression">
+          <option value="6" selected>Deflate (smaller, recommended)</option>
+          <option value="9">Deflate maximum (smallest, slower)</option>
+          <option value="0">Store (no compression, fastest)</option>
+        </select></div>
+
+        <label class="k" for="mime">WinZip</label>
+        <div><label><input type="checkbox" id="mime" checked> Add a MIME header to part 1 so WinZip shows the real file name</label>
+          <div class="hint">Turns on line breaks every 76 characters, which the MIME format requires. With several parts, they must be joined into one file before WinZip opens them.</div></div>
+
+        <label class="k" for="wrap">Line breaks</label>
+        <div><select id="wrap">
+          <option value="0" selected>None (one continuous line)</option>
+          <option value="76">Every 76 characters, CRLF (safer for email bodies)</option>
+        </select></div>
+
+        <span class="k">Options</span>
+        <label><input type="checkbox" id="skipSys" checked> Leave out system files (.DS_Store, Thumbs.db, desktop.ini, __MACOSX)</label>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h2>3. Encode</h2>
+      <button id="encodeBtn" class="primary" disabled>Encode and split</button>
+      <progress id="encProg" max="1" value="0" hidden></progress>
+      <div id="encStatus" class="status" aria-live="polite"></div>
+      <div id="encResult" hidden>
+        <div id="encSummary"></div>
+        <div class="row" style="margin:12px 0">
+          <button id="saveFolder" class="primary" hidden>Save all to a folder…</button>
+          <button id="saveBundle">Download all as one .zip</button>
+        </div>
+        <p class="hint">Send every <code>.b64</code> part together with the <code>.manifest.json</code> file. The <code>README.txt</code> explains how to rebuild the archive without this tool.</p>
+        <div class="scroll"><table id="partTable"><thead><tr><th>File</th><th class="num">Size (bytes)</th><th>SHA-256</th></tr></thead><tbody></tbody></table></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- DECODE -->
+  <section id="decode" role="tabpanel" aria-labelledby="tabDec" hidden>
+    <div class="panel">
+      <h2>1. Add the parts you received</h2>
+      <div id="dropDec" class="drop" tabindex="0">
+        <p>Drag the <code>.b64</code> parts and the <code>.manifest.json</code> file here</p>
+        <div class="row" style="justify-content:center">
+          <button id="addDecFiles">Add files…</button>
+          <button id="addDecFolder">Add folder…</button>
+          <button id="clearDec" disabled>Clear</button>
+        </div>
+      </div>
+      <input type="file" id="decInput" multiple hidden>
+      <input type="file" id="decFolderInput" webkitdirectory hidden>
+      <div id="decStatus" class="status" aria-live="polite"></div>
+      <div id="decTableWrap" class="scroll" hidden>
+        <table id="decTable"><thead><tr><th class="num">Part</th><th>File</th><th class="num">Size (bytes)</th><th>Status</th></tr></thead><tbody></tbody></table>
+      </div>
+    </div>
+    <div class="panel">
+      <h2>2. Rebuild</h2>
+      <button id="rebuildBtn" class="primary" disabled>Rebuild archive</button>
+      <progress id="decProg" max="1" value="0" hidden></progress>
+      <div id="rebuildStatus" class="status" aria-live="polite"></div>
+    </div>
+  </section>
+
+  <footer>
+    Output: a standard ZIP file (opens in WinZip, Windows Explorer, macOS Archive Utility, 7-Zip), encoded with RFC 4648 Base64.
+    Maximum input about 2 GB, depending on the browser's available memory.
+    BreadcrumbBase64 is MIT licensed. Includes fflate (MIT licence, © Arjun Barrett).
+  </footer>
+</main>
+
+<script>
+/*FFLATE*/
+</script>
+<script>
+"use strict";
+(function () {
+  const $ = (id) => document.getElementById(id);
+  const MAX_INPUT = 2 * 1024 * 1024 * 1024;      // keeps the ZIP well inside the 4 GB non-ZIP64 limit
+  const MIN_PART = 1024;
+  const SYSTEM_FILES = /(^|\/)(\.DS_Store|Thumbs\.db|desktop\.ini|\._[^/]*)$|(^|\/)__MACOSX(\/|$)/i;
+  const FORMAT_ID = "breadcrumbbase64-manifest";
+  const FORMAT_IDS = [FORMAT_ID, "b64chunk-manifest"]; // sets made before the rename still decode
+
+  // ---------- utilities ----------
+  const tick = () => new Promise((r) => setTimeout(r, 0));
+  function fmtBytes(n) {
+    if (n < 1024) return n + " bytes";
+    const u = ["KB", "MB", "GB"]; let i = -1;
+    do { n /= 1024; i++; } while (n >= 1024 && i < u.length - 1);
+    return n.toFixed(n < 10 ? 2 : 1).replace(/\.0+$/, "") + " " + u[i];
+  }
+  const fmtInt = (n) => n.toLocaleString("en-GB");
+  function esc(s) { return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
+  function concat(chunks, len) {
+    if (len === undefined) len = chunks.reduce((a, c) => a + c.length, 0);
+    const out = new Uint8Array(len); let o = 0;
+    for (const c of chunks) { out.set(c, o); o += c.length; }
+    return out;
+  }
+  function download(data, name, type) {
+    const blob = data instanceof Blob ? data : new Blob([data], { type: type || "application/octet-stream" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  }
+  function sanitiseName(s) {
+    return s.replace(/[<>:"/\\|?*'`$\x00-\x1f]/g, "_").replace(/^[\s.]+|[\s.]+$/g, "").slice(0, 120);
+  }
+  function naturalCompare(a, b) { return a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" }); }
+
+  // SHA-256: Web Crypto where available, otherwise a plain JavaScript fallback.
+  function sha256js(m) {
+    const P = []; for (let n = 2; P.length < 64; n++) if (P.every((p) => n % p)) P.push(n);
+    const fr = (x) => ((x - Math.floor(x)) * 4294967296) >>> 0;
+    const K = P.map((p) => fr(Math.cbrt(p))); const H = P.slice(0, 8).map((p) => fr(Math.sqrt(p)));
+    const l = m.length, nb = ((l + 9 + 63) >> 6) << 6, b = new Uint8Array(nb);
+    b.set(m); b[l] = 0x80;
+    const dv = new DataView(b.buffer), bits = l * 8;
+    dv.setUint32(nb - 8, Math.floor(bits / 4294967296)); dv.setUint32(nb - 4, bits >>> 0);
+    const w = new Uint32Array(64);
+    for (let o = 0; o < nb; o += 64) {
+      for (let i = 0; i < 16; i++) w[i] = dv.getUint32(o + i * 4);
+      for (let i = 16; i < 64; i++) {
+        const x = w[i - 15], y = w[i - 2];
+        const s0 = ((x >>> 7) | (x << 25)) ^ ((x >>> 18) | (x << 14)) ^ (x >>> 3);
+        const s1 = ((y >>> 17) | (y << 15)) ^ ((y >>> 19) | (y << 13)) ^ (y >>> 10);
+        w[i] = (w[i - 16] + s0 + w[i - 7] + s1) | 0;
+      }
+      let [a, bb, c, d, e, f, g, h] = H;
+      for (let i = 0; i < 64; i++) {
+        const S1 = ((e >>> 6) | (e << 26)) ^ ((e >>> 11) | (e << 21)) ^ ((e >>> 25) | (e << 7));
+        const t1 = (h + S1 + ((e & f) ^ (~e & g)) + K[i] + w[i]) | 0;
+        const S0 = ((a >>> 2) | (a << 30)) ^ ((a >>> 13) | (a << 19)) ^ ((a >>> 22) | (a << 10));
+        const t2 = (S0 + ((a & bb) ^ (a & c) ^ (bb & c))) | 0;
+        h = g; g = f; f = e; e = (d + t1) | 0; d = c; c = bb; bb = a; a = (t1 + t2) | 0;
+      }
+      H[0] = (H[0] + a) >>> 0; H[1] = (H[1] + bb) >>> 0; H[2] = (H[2] + c) >>> 0; H[3] = (H[3] + d) >>> 0;
+      H[4] = (H[4] + e) >>> 0; H[5] = (H[5] + f) >>> 0; H[6] = (H[6] + g) >>> 0; H[7] = (H[7] + h) >>> 0;
+    }
+    return H.map((x) => x.toString(16).padStart(8, "0")).join("");
+  }
+  async function sha256(u8) {
+    if (window.crypto && crypto.subtle) {
+      try {
+        const d = new Uint8Array(await crypto.subtle.digest("SHA-256", u8));
+        return Array.from(d, (x) => x.toString(16).padStart(2, "0")).join("");
+      } catch (e) { /* fall through */ }
+    }
+    return sha256js(u8);
+  }
+  window.__breadcrumbBase64 = { sha256js, sha256 }; // exposed for testing
+
+  // Base64
+  function b64encode(u8) {
+    let s = "";
+    for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
+    return btoa(s);
+  }
+  function b64decode(str) {
+    const s = atob(str); const u = new Uint8Array(s.length);
+    for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i);
+    return u;
+  }
+  // Characters of Base64 per part so the encoded file, including line breaks, never exceeds the limit.
+  function charsPerPart(limit, wrap) {
+    if (!wrap) return Math.floor(limit / 4) * 4;
+    const lineBytes = wrap + 2;
+    const lines = Math.floor(limit / lineBytes);
+    let chars = lines * wrap;
+    const r = limit - lines * lineBytes;
+    if (r >= 6) chars += Math.floor((r - 2) / 4) * 4;
+    return chars;
+  }
+  function mimeHeader(fn) {
+    const ascii = fn.replace(/[^\x20-\x7e]/g, "_").replace(/["\\]/g, "_");
+    const utf = /[^\x20-\x7e]/.test(fn) ? `; filename*=UTF-8''${encodeURIComponent(fn)}` : "";
+    return ["MIME-Version: 1.0", `Content-Type: application/zip; name="${ascii}"`, "Content-Transfer-Encoding: base64",
+      `Content-Disposition: attachment; filename="${ascii}"${utf}`, "", ""].join("\r\n");
+  }
+  // Removes a leading MIME header block (everything up to the first blank line), if there is one.
+  function stripMime(t) {
+    if (!/^[A-Za-z][A-Za-z0-9-]*:/.test(t)) return t;
+    const m = t.match(/\r?\n\r?\n/);
+    return m ? t.slice(m.index + m[0].length) : "";
+  }
+  function wrapText(t, wrap) {
+    if (!wrap) return t;
+    const out = [];
+    for (let i = 0; i < t.length; i += wrap) out.push(t.slice(i, i + wrap));
+    return out.join("\r\n") + "\r\n";
+  }
+
+  // ---------- tabs ----------
+  function showTab(which) {
+    const enc = which === "enc";
+    $("tabEnc").setAttribute("aria-selected", enc); $("tabDec").setAttribute("aria-selected", !enc);
+    $("encode").hidden = !enc; $("decode").hidden = enc;
+  }
+  $("tabEnc").onclick = () => showTab("enc");
+  $("tabDec").onclick = () => showTab("dec");
+
+  // ---------- collecting dropped / chosen items ----------
+  function readAllEntries(dirEntry) {
+    return new Promise((resolve, reject) => {
+      const reader = dirEntry.createReader(); const all = [];
+      const next = () => reader.readEntries((batch) => {
+        if (!batch.length) return resolve(all);
+        all.push(...batch); next();
+      }, reject);
+      next();
+    });
+  }
+  // Calls onFile(path, file) and onDir(path) for every item. Must be called synchronously from the drop handler.
+  function collectDrop(dt, onFile, onDir) {
+    const roots = [];
+    for (const it of Array.from(dt.items || [])) {
+      if (it.kind !== "file") continue;
+      const en = it.webkitGetAsEntry ? it.webkitGetAsEntry() : null;
+      if (en) roots.push(en); else { const f = it.getAsFile(); if (f) roots.push(f); }
+    }
+    if (!roots.length) for (const f of Array.from(dt.files || [])) roots.push(f);
+    async function walk(en) {
+      if (en instanceof File) return onFile(en.name, en);
+      const path = en.fullPath.replace(/^\/+/, "");
+      if (en.isFile) {
+        const f = await new Promise((res, rej) => en.file(res, rej));
+        onFile(path, f);
+      } else if (en.isDirectory) {
+        const kids = await readAllEntries(en);
+        if (!kids.length) onDir(path);
+        for (const k of kids) await walk(k);
+      }
+    }
+    return (async () => { for (const r of roots) await walk(r); })();
+  }
+  function wireDrop(zone, handler) {
+    zone.addEventListener("dragover", (e) => { e.preventDefault(); e.dataTransfer.dropEffect = "copy"; zone.classList.add("over"); });
+    zone.addEventListener("dragleave", () => zone.classList.remove("over"));
+    zone.addEventListener("drop", (e) => { e.preventDefault(); zone.classList.remove("over"); handler(e.dataTransfer); });
+  }
+  // Stop a stray drop outside the zones from navigating away from the page.
+  window.addEventListener("dragover", (e) => e.preventDefault());
+  window.addEventListener("drop", (e) => e.preventDefault());
+
+  // ================= ENCODE =================
+  const sel = new Map(); // path -> {type, path, file?, mtime}
+  let lastOutput = null;
+
+  function uniquePath(path) {
+    if (!sel.has(path)) return path;
+    const m = path.match(/^(.*?)(\.[^./]*)?$/);
+    for (let i = 2; ; i++) { const p = `${m[1]} (${i})${m[2] || ""}`; if (!sel.has(p)) return p; }
+  }
+  function addFile(path, file) {
+    path = path.replace(/\\/g, "/");
+    const p = uniquePath(path);
+    sel.set(p, { type: "file", path: p, file, mtime: file.lastModified });
+  }
+  function addDir(path) {
+    path = path.replace(/\\/g, "/").replace(/\/+$/, "");
+    if (!sel.has(path + "/")) sel.set(path + "/", { type: "dir", path, mtime: Date.now() });
+  }
+  function suggestName() {
+    if ($("archiveName").dataset.touched) return;
+    const tops = new Set([...sel.values()].map((e) => e.path.split("/")[0]));
+    let n;
+    if (tops.size === 1) { n = [...tops][0]; if (sel.size === 1 && [...sel.values()][0].type === "file") n = n.replace(/\.[^.]+$/, ""); }
+    else { const d = new Date(); n = "archive-" + d.toISOString().slice(0, 16).replace(/[-:]/g, "").replace("T", "-"); }
+    $("archiveName").value = sanitiseName(n) || "archive";
+  }
+  function renderSel() {
+    const items = [...sel.values()];
+    const files = items.filter((e) => e.type === "file");
+    const total = files.reduce((a, e) => a + e.file.size, 0);
+    const dirs = new Set();
+    for (const e of items) { const parts = e.path.split("/"); for (let i = 1; i < parts.length; i++) dirs.add(parts.slice(0, i).join("/")); if (e.type === "dir") dirs.add(e.path); }
+    $("selSummary").textContent = items.length
+      ? `${fmtInt(files.length)} file${files.length === 1 ? "" : "s"}${dirs.size ? ` in ${fmtInt(dirs.size)} folder${dirs.size === 1 ? "" : "s"}` : ""}, ${fmtBytes(total)} in total.` + (total > MAX_INPUT ? " This is over the 2 GB limit." : "")
+      : "Nothing selected.";
+    $("selSummary").className = "summary" + (total > MAX_INPUT ? " bad" : "");
+    const shown = items.slice(0, 300).map((e) => `<li>${esc(e.type === "dir" ? e.path + "/" : e.path)}${e.type === "file" ? ` <span class="hint">(${fmtBytes(e.file.size)})</span>` : ""}</li>`);
+    if (items.length > 300) shown.push(`<li class="hint">…and ${fmtInt(items.length - 300)} more</li>`);
+    $("selList").innerHTML = shown.join("");
+    $("encodeBtn").disabled = !items.length || total > MAX_INPUT;
+    $("clearSel").disabled = !items.length;
+    if (items.length) suggestName();
+  }
+  function selectionChanged() { lastOutput = null; $("encResult").hidden = true; $("encStatus").textContent = ""; renderSel(); }
+
+  $("addFiles").onclick = () => $("fileInput").click();
+  $("addFolder").onclick = () => $("folderInput").click();
+  $("fileInput").onchange = (e) => { for (const f of e.target.files) addFile(f.name, f); e.target.value = ""; selectionChanged(); };
+  $("folderInput").onchange = (e) => { for (const f of e.target.files) addFile(f.webkitRelativePath || f.name, f); e.target.value = ""; selectionChanged(); };
+  $("clearSel").onclick = () => { sel.clear(); delete $("archiveName").dataset.touched; $("archiveName").value = ""; selectionChanged(); };
+  $("archiveName").oninput = () => { $("archiveName").dataset.touched = "1"; };
+  wireDrop($("dropEnc"), (dt) => {
+    $("encStatus").textContent = "Reading dropped items…";
+    collectDrop(dt, addFile, addDir).then(selectionChanged, (err) => { $("encStatus").innerHTML = `<span class="bad">Could not read the dropped items: ${esc(err.message || err)}</span>`; });
+  });
+  function syncMime() { if ($("mime").checked) $("wrap").value = "76"; $("wrap").disabled = $("mime").checked; }
+  $("mime").onchange = syncMime; syncMime();
+  $("partPreset").onchange = () => { $("customWrap").hidden = $("partPreset").value !== "custom"; };
+
+  function partLimit() {
+    if ($("partPreset").value !== "custom") return Number($("partPreset").value);
+    return Math.floor(Number($("customVal").value) * Number($("customUnit").value));
+  }
+  function clampDate(ms) {
+    const lo = Date.UTC(1980, 0, 2), hi = Date.UTC(2099, 11, 30);
+    return Math.min(Math.max(Number.isFinite(ms) ? ms : Date.now(), lo), hi);
+  }
+
+  function buildZip(entries, level, onProgress) {
+    return new Promise((resolve, reject) => {
+      const chunks = []; let len = 0, failed = false;
+      const zip = new fflate.Zip((err, dat, final) => {
+        if (err) { failed = true; return reject(err); }
+        chunks.push(dat); len += dat.length;
+        if (final) resolve(concat(chunks, len));
+      });
+      (async () => {
+        let done = 0;
+        for (const e of entries) {
+          if (failed) return;
+          if (e.type === "dir") {
+            const d = new fflate.ZipPassThrough(e.path + "/");
+            d.mtime = clampDate(e.mtime); zip.add(d); d.push(new Uint8Array(0), true);
+            continue;
+          }
+          const f = level > 0 ? new fflate.ZipDeflate(e.path, { level }) : new fflate.ZipPassThrough(e.path);
+          f.mtime = clampDate(e.mtime); zip.add(f);
+          let ended = false;
+          if (e.file.size > 0) {
+            const reader = e.file.stream().getReader();
+            let r = await reader.read();
+            while (!r.done) {
+              const nxt = await reader.read();
+              f.push(r.value, nxt.done); if (nxt.done) ended = true;
+              done += r.value.length; onProgress(done);
+              r = nxt;
+            }
+          }
+          if (!ended) f.push(new Uint8Array(0), true);
+        }
+        zip.end();
+      })().catch((err) => { failed = true; reject(err); });
+    });
+  }
+
+  function readmeText(m) {
+    const n = m.archive.fileName.replace(/\.zip$/i, ""), zipName = m.archive.fileName;
+    const names = m.parts.map((p) => p.fileName), one = names.length === 1, mime = !!m.encoding.mimeHeader;
+    const joined = `${n}.b64`;
+    const explicit = `copy /b ${names.map((x) => `"${x}"`).join("+")} "${joined}"`;
+    const copyCmd = explicit.length < 7500 ? explicit : `copy /b "${n}.part*.b64" "${joined}"`;
+    const L = [
+      `Rebuilding ${zipName}`, "=".repeat(11 + zipName.length), "",
+      `Created (UTC):   ${m.createdUtc}`,
+      `Parts:           ${names.length}${one ? "" : ` (${names[0]} to ${names[names.length - 1]})`}, each at most ${fmtInt(m.encoding.partLimitBytes)} bytes`,
+      `ZIP size:        ${fmtInt(m.archive.size)} bytes`,
+      `ZIP SHA-256:     ${m.archive.sha256}`, "",
+      one ? "Keep the part with its original name." : "You need every part. Keep them in one folder with their original names.", "",
+      "Option 1: BreadcrumbBase64",
+      `  Open the BreadcrumbBase64 page, choose Decode, and add ${one ? "the part" : "all the parts"} together with`,
+      `  ${n}.manifest.json. It checks each part, names any that are missing or damaged`,
+      `  so you can ask for just those again, and rebuilds ${zipName}.`, "",
+    ];
+    if (mime) {
+      L.push("Option 2: WinZip (Windows)");
+      if (one) L.push(`  Open ${names[0]} in WinZip. It shows ${zipName}; extract it, then open it.`);
+      else L.push("  WinZip cannot open the parts separately. First join them into one file: open",
+        "  Command Prompt (cmd) in the folder that holds the parts and run:", "", "  " + copyCmd, "",
+        `  Then open ${joined} in WinZip. It shows ${zipName}; extract it, then open it.`);
+      L.push("");
+    }
+    const strip = mime ? " -replace '(?s)^MIME-Version:.*?\\r?\\n\\r?\\n', ''" : "";
+    L.push(`Option ${mime ? 3 : 2}: Windows (PowerShell)`,
+      "  Open PowerShell in the folder that holds the parts and run these four lines:", "",
+      `  $parts = Get-ChildItem -LiteralPath . -Filter '${n}.part*.b64' | Sort-Object Name`,
+      `  $b64 = (($parts | ForEach-Object { [IO.File]::ReadAllText($_.FullName) }) -join '')${strip}`,
+      `  [IO.File]::WriteAllBytes((Join-Path (Get-Location) '${zipName}'), [Convert]::FromBase64String($b64))`,
+      `  Get-FileHash '${zipName}' -Algorithm SHA256`, "",
+      `Option ${mime ? 4 : 3}: macOS or Linux (Terminal)`,
+      "  cd into the folder that holds the parts, then run:", "",
+      mime ? `  cat '${n}'.part*.b64 | tr -d '\\r' | sed '1,/^$/d' | tr -d '\\n' | base64 --decode > '${zipName}'`
+           : `  cat '${n}'.part*.b64 | tr -d '\\r\\n' | base64 --decode > '${zipName}'`,
+      `  shasum -a 256 '${zipName}'`, "",
+      "Check that the SHA-256 value matches the one above, then open the ZIP with WinZip,",
+      "Windows Explorer, macOS Archive Utility, 7-Zip or any other ZIP tool.", "");
+    return L.join("\r\n");
+  }
+
+  $("encodeBtn").onclick = async () => {
+    const limit = partLimit();
+    const mime = $("mime").checked;
+    const wrap = mime ? 76 : Number($("wrap").value);
+    const level = Number($("compression").value);
+    const status = $("encStatus"), prog = $("encProg");
+    if (!Number.isFinite(limit) || limit < MIN_PART) { status.innerHTML = `<span class="bad">The part size must be at least ${fmtInt(MIN_PART)} bytes.</span>`; return; }
+    const name = sanitiseName($("archiveName").value) || "archive";
+    $("archiveName").value = name;
+    let entries = [...sel.values()];
+    if ($("skipSys").checked) entries = entries.filter((e) => !SYSTEM_FILES.test(e.path));
+    if (!entries.length) { status.innerHTML = `<span class="bad">Nothing is left to encode after leaving out system files.</span>`; return; }
+    const total = entries.reduce((a, e) => a + (e.file ? e.file.size : 0), 0);
+
+    $("encodeBtn").disabled = true; $("encResult").hidden = true; prog.hidden = false;
+    try {
+      status.textContent = "Building ZIP…"; prog.max = Math.max(total, 1); prog.value = 0;
+      let lastPaint = 0;
+      const zipBytes = await buildZip(entries, level, (done) => {
+        const now = performance.now();
+        if (now - lastPaint > 100) { lastPaint = now; prog.value = done; status.textContent = `Building ZIP… ${fmtBytes(done)} of ${fmtBytes(total)}`; }
+      });
+      status.textContent = "Calculating checksum…"; await tick();
+      const zipHash = await sha256(zipBytes);
+
+      const enc = new TextEncoder();
+      const header = mime ? mimeHeader(`${name}.zip`) : "", headerBytes = enc.encode(header);
+      const per1 = (charsPerPart(limit - headerBytes.length, wrap) / 4) * 3, per = (charsPerPart(limit, wrap) / 4) * 3;
+      if (per1 < 3) throw new Error("The part size is too small to hold the MIME header.");
+      const count = zipBytes.length <= per1 ? 1 : 1 + Math.ceil((zipBytes.length - per1) / per);
+      const width = Math.max(3, String(count).length);
+      const parts = [];
+      prog.max = count; prog.value = 0;
+      for (let i = 0; i < count; i++) {
+        const off = i === 0 ? 0 : per1 + (i - 1) * per, size = i === 0 ? per1 : per;
+        const slice = zipBytes.subarray(off, Math.min(off + size, zipBytes.length));
+        const body = enc.encode(wrapText(b64encode(slice), wrap));
+        const data = i === 0 && mime ? concat([headerBytes, body]) : body;
+        if (data.length > limit) throw new Error("Internal error: a part exceeded the size limit.");
+        parts.push({ index: i + 1, fileName: `${name}.part${String(i + 1).padStart(width, "0")}.b64`, size: data.length,
+          sha256: await sha256(data), decodedOffset: off, decodedSize: slice.length, data });
+        prog.value = i + 1; status.textContent = `Encoding part ${i + 1} of ${count}…`;
+        if (i % 4 === 3) await tick();
+      }
+
+      const manifest = {
+        format: FORMAT_ID, version: 1, createdUtc: new Date().toISOString(), generator: "BreadcrumbBase64",
+        archive: { fileName: `${name}.zip`, type: "zip", compression: level > 0 ? "deflate" : "store", size: zipBytes.length, sha256: zipHash },
+        encoding: { scheme: "base64", alphabet: "RFC 4648 standard", lineWrap: wrap, lineEnding: wrap ? "CRLF" : "none", partLimitBytes: limit,
+          mimeHeader: mime, mimeHeaderBytes: headerBytes.length },
+        reassembly: mime
+          ? "Concatenate the parts in index order. The result is a MIME file that WinZip opens directly. Alternatively remove the MIME header (up to the first blank line) and all line breaks, Base64-decode the rest and open the ZIP file. Each part's Base64 body also decodes on its own to the byte range given by decodedOffset and decodedSize."
+          : "Concatenate the parts in index order, remove any line breaks, Base64-decode the result and open the ZIP file. Each part also decodes on its own to the byte range given by decodedOffset and decodedSize.",
+        parts: parts.map(({ data, ...p }) => p),
+        contents: entries.map((e) => e.type === "dir" ? { path: e.path + "/", type: "folder" } : { path: e.path, type: "file", size: e.file.size }),
+      };
+      let manifestText = JSON.stringify(manifest, null, 2);
+      if (manifestText.length > limit) {  // keep the manifest within the limit where possible
+        delete manifest.contents; manifest.contentsOmitted = true;
+        manifestText = JSON.stringify(manifest, null, 2);
+      }
+      const files = [
+        ...parts.map((p) => ({ name: p.fileName, data: p.data, size: p.size, sha256: p.sha256 })),
+        { name: `${name}.manifest.json`, data: enc.encode(manifestText) },
+        { name: `${name}.README.txt`, data: enc.encode(readmeText(manifest)) },
+      ];
+      for (const f of files) { if (f.size === undefined) f.size = f.data.length; }
+      lastOutput = { name, files, manifest };
+
+      const encodedTotal = parts.reduce((a, p) => a + p.size, 0);
+      $("encSummary").innerHTML = `<div class="msg ok">Done. <strong>${fmtInt(count)} part${count === 1 ? "" : "s"}</strong> of at most ${fmtBytes(limit)} each.
+        Input ${fmtBytes(total)}, ZIP ${fmtBytes(zipBytes.length)}, encoded ${fmtBytes(encodedTotal)}.
+        <br><span class="hint">ZIP SHA-256: <code>${zipHash}</code></span>
+        ${manifest.contentsOmitted ? '<br><span class="warn">The file listing was left out of the manifest to keep it under the part size.</span>' : ""}</div>`;
+      $("partTable").tBodies[0].innerHTML = files.map((f, i) =>
+        `<tr><td><button class="link" data-i="${i}">${esc(f.name)}</button></td><td class="num">${fmtInt(f.size)}</td><td class="mono">${f.sha256 ? f.sha256.slice(0, 16) + "…" : ""}</td></tr>`).join("");
+      $("saveFolder").hidden = !window.showDirectoryPicker;
+      $("encResult").hidden = false;
+      status.textContent = "";
+    } catch (err) {
+      console.error(err);
+      status.innerHTML = `<span class="bad">Encoding failed: ${esc(err.message || err)}</span>`;
+    } finally {
+      prog.hidden = true; $("encodeBtn").disabled = !sel.size;
+    }
+  };
+
+  $("partTable").onclick = (e) => {
+    const b = e.target.closest("button[data-i]"); if (!b || !lastOutput) return;
+    const f = lastOutput.files[Number(b.dataset.i)];
+    download(f.data, f.name, f.name.endsWith(".json") ? "application/json" : "text/plain");
+  };
+  $("saveBundle").onclick = () => {
+    if (!lastOutput) return;
+    const obj = {}; for (const f of lastOutput.files) obj[f.name] = [f.data, { level: 0 }];
+    download(fflate.zipSync(obj), `${lastOutput.name}-parts.zip`, "application/zip");
+  };
+  $("saveFolder").onclick = async () => {
+    if (!lastOutput) return;
+    let dir;
+    try { dir = await window.showDirectoryPicker({ mode: "readwrite" }); } catch (e) { return; }
+    const status = $("encStatus");
+    try {
+      let i = 0;
+      for (const f of lastOutput.files) {
+        const h = await dir.getFileHandle(f.name, { create: true });
+        const w = await h.createWritable(); await w.write(f.data); await w.close();
+        status.textContent = `Saved ${++i} of ${lastOutput.files.length} files…`;
+      }
+      status.innerHTML = `<span class="ok">Saved ${lastOutput.files.length} files to “${esc(dir.name)}”.</span>`;
+    } catch (err) {
+      status.innerHTML = `<span class="bad">Saving failed: ${esc(err.message || err)}</span>`;
+    }
+  };
+
+  // ================= DECODE =================
+  const dec = new Map(); // file name -> File
+  let decPlan = null;
+
+  function addDecFile(path, file) { dec.set(path.split("/").pop(), file); }
+  $("addDecFiles").onclick = () => $("decInput").click();
+  $("addDecFolder").onclick = () => $("decFolderInput").click();
+  $("decInput").onchange = (e) => { for (const f of e.target.files) addDecFile(f.name, f); e.target.value = ""; analyse(); };
+  $("decFolderInput").onchange = (e) => { for (const f of e.target.files) addDecFile(f.name, f); e.target.value = ""; analyse(); };
+  $("clearDec").onclick = () => { dec.clear(); analyse(); };
+  wireDrop($("dropDec"), (dt) => { collectDrop(dt, addDecFile, () => {}).then(analyse); });
+
+  async function readBytes(file) { return new Uint8Array(await file.arrayBuffer()); }
+
+  async function analyse() {
+    const status = $("decStatus"), body = $("decTable").tBodies[0];
+    $("rebuildStatus").textContent = "";
+    $("clearDec").disabled = !dec.size;
+    decPlan = null; $("rebuildBtn").disabled = true;
+    if (!dec.size) { status.textContent = ""; $("decTableWrap").hidden = true; return; }
+
+    const manifests = [...dec.keys()].filter((n) => /\.manifest\.json$/i.test(n)).sort(naturalCompare);
+    let manifest = null, note = "";
+    if (manifests.length) {
+      try {
+        manifest = JSON.parse(await dec.get(manifests[0]).text());
+        if (!FORMAT_IDS.includes(manifest.format) || !Array.isArray(manifest.parts)) throw new Error("not a BreadcrumbBase64 manifest");
+      } catch (err) {
+        status.innerHTML = `<span class="bad">${esc(manifests[0])} could not be read: ${esc(err.message || err)}</span>`;
+        $("decTableWrap").hidden = true; return;
+      }
+      if (manifests.length > 1) note = ` Several manifests were added; using ${esc(manifests[0])}.`;
+    }
+
+    const rows = []; let problems = [];
+    if (manifest) {
+      status.textContent = "Checking parts…";
+      for (const p of manifest.parts) {
+        const f = dec.get(p.fileName);
+        let st;
+        if (!f) st = { cls: "bad", text: "Missing" };
+        else if (f.size !== p.size) st = { cls: "bad", text: `Damaged: size is ${fmtInt(f.size)}, expected ${fmtInt(p.size)}` };
+        else if ((await sha256(await readBytes(f))) !== p.sha256) st = { cls: "bad", text: "Damaged: checksum does not match" };
+        else st = { cls: "ok", text: "OK" };
+        if (st.cls !== "ok") problems.push(p.fileName);
+        rows.push({ index: p.index, name: p.fileName, size: f ? f.size : null, st });
+      }
+      const known = new Set(manifest.parts.map((p) => p.fileName));
+      const extra = [...dec.keys()].filter((n) => !known.has(n) && !/\.manifest\.json$/i.test(n) && !/\.README\.txt$/i.test(n));
+      for (const n of extra) rows.push({ index: "", name: n, size: dec.get(n).size, st: { cls: "warn", text: "Not in manifest, will be ignored" } });
+      if (problems.length) {
+        status.innerHTML = `<div class="msg bad"><strong>${problems.length} of ${manifest.parts.length} parts need to be sent again:</strong><br><code>${problems.map(esc).join(", ")}</code></div>${note}`;
+      } else {
+        status.innerHTML = `<div class="msg ok">All ${manifest.parts.length} parts are present and their checksums match. Ready to rebuild <strong>${esc(manifest.archive.fileName)}</strong>.</div>${note}`;
+        decPlan = { manifest, files: manifest.parts.map((p) => dec.get(p.fileName)), outName: manifest.archive.fileName };
+      }
+    } else {
+      const names = [...dec.keys()].filter((n) => !/\.README\.txt$/i.test(n)).sort(naturalCompare);
+      names.forEach((n, i) => rows.push({ index: i + 1, name: n, size: dec.get(n).size, st: { cls: "warn", text: "Not checked (no manifest)" } }));
+      if (names.length) {
+        const base = names[0].replace(/\.part\d+\.b64$/i, "").replace(/\.b64$/i, "");
+        status.innerHTML = `<div class="msg warn">No manifest was added, so missing or damaged parts cannot be detected. The parts will be joined in the order shown.</div>`;
+        decPlan = { manifest: null, files: names.map((n) => dec.get(n)), outName: base + ".zip" };
+      } else status.textContent = "";
+    }
+    body.innerHTML = rows.map((r) => `<tr><td class="num">${r.index}</td><td class="mono">${esc(r.name)}</td><td class="num">${r.size == null ? "" : fmtInt(r.size)}</td><td class="${r.st.cls}">${esc(r.st.text)}</td></tr>`).join("");
+    $("decTableWrap").hidden = !rows.length;
+    $("rebuildBtn").disabled = !decPlan;
+  }
+
+  $("rebuildBtn").onclick = async () => {
+    if (!decPlan) return;
+    const status = $("rebuildStatus"), prog = $("decProg");
+    $("rebuildBtn").disabled = true; prog.hidden = false; prog.max = decPlan.files.length; prog.value = 0;
+    try {
+      const out = []; let carry = "", len = 0;
+      for (let i = 0; i < decPlan.files.length; i++) {
+        const f = decPlan.files[i];
+        const s = carry + stripMime(await f.text()).replace(/\s+/g, "");
+        if (/[^A-Za-z0-9+/=]/.test(s)) throw new Error(`${f.name} contains characters that are not Base64.`);
+        const cut = s.length - (s.length % 4);
+        let bytes;
+        try { bytes = b64decode(s.slice(0, cut)); } catch (e) { throw new Error(`${f.name} is not valid Base64.`); }
+        out.push(bytes); len += bytes.length; carry = s.slice(cut);
+        prog.value = i + 1; status.textContent = `Decoding part ${i + 1} of ${decPlan.files.length}…`;
+        if (i % 4 === 3) await tick();
+      }
+      if (carry) throw new Error("The Base64 text ends part-way through a group. A part is probably missing or cut short.");
+      const data = concat(out, len);
+      let msg;
+      if (decPlan.manifest) {
+        const h = await sha256(data);
+        if (data.length !== decPlan.manifest.archive.size || h !== decPlan.manifest.archive.sha256)
+          throw new Error("The rebuilt archive does not match the checksum in the manifest.");
+        msg = `<span class="ok">Rebuilt and verified ${esc(decPlan.outName)} (${fmtBytes(data.length)}). SHA-256 matches the manifest.</span>`;
+      } else {
+        const isZip = data.length >= 4 && data[0] === 0x50 && data[1] === 0x4b;
+        if (!isZip) decPlan.outName = decPlan.outName.replace(/\.zip$/i, ".bin");
+        msg = `<span class="${isZip ? "ok" : "warn"}">Rebuilt ${esc(decPlan.outName)} (${fmtBytes(data.length)}). ${isZip ? "It looks like a ZIP file" : "It does not look like a ZIP file"}, but without a manifest it could not be verified.</span>`;
+      }
+      download(data, decPlan.outName, "application/zip");
+      status.innerHTML = msg;
+    } catch (err) {
+      status.innerHTML = `<span class="bad">Rebuild failed: ${esc(err.message || err)}</span>`;
+    } finally {
+      prog.hidden = true; $("rebuildBtn").disabled = !decPlan;
+    }
+  };
+
+  if (!window.crypto || !crypto.subtle) console.info("Web Crypto unavailable; using the JavaScript SHA-256 fallback.");
+})();
+</script>
+</body>
+</html>
