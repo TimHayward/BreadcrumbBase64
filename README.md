@@ -2,7 +2,9 @@
 
 Send files over connections that only carry text, or only carry small pieces. BreadcrumbBase64 packs files and folders into a standard ZIP, encodes it as Base64 and splits it into parts no larger than a size you choose. At the other end it checks every part, names any that are missing or damaged, and rebuilds the ZIP.
 
-It is a single HTML file, `dist/BreadcrumbBase64.html`. There is nothing to install and it works offline in Edge, Chrome, Safari and Firefox on Windows and macOS. Nothing is uploaded anywhere.
+**Use it online:** https://timhayward.github.io/BreadcrumbBase64/
+
+Or download the single HTML file, `dist/BreadcrumbBase64.html`, and open it locally. There is nothing to install and it works offline in Edge, Chrome, Safari and Firefox on Windows and macOS. Nothing is uploaded anywhere.
 
 ## Encoding
 
@@ -53,6 +55,7 @@ npm test        # builds, then runs the end-to-end test
 | `src/app.html` | Page source |
 | `build.mjs` | Inlines `vendor/fflate.umd.js`, its licence and the icons |
 | `scripts/make-icons.mjs` | Draws the Breadcrumb crumb-trail icon |
+| `.github/workflows/pages.yml` | Publishes the built page to GitHub Pages on every push to `main` |
 | `tests/e2e.mjs` | Encodes and decodes in headless Chromium, then checks the output with `base64`, `unzip` and Python's `zipfile` and `email` modules |
 
 ## Licence
